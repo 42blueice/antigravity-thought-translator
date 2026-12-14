@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.cache import TranslationCache
-from backend.config import AppConfig
+from backend.config import AppConfig, load_config, save_local_config
 from backend.main import AppRuntime
 from backend.translator import compute_chinese_ratio
 from backend.watcher import TranscriptWatcher, extract_user_prompt_text
@@ -339,6 +339,35 @@ class TestThoughtTranslator(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_hook_inject_mode_config_persistence_and_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            env_file = tmp_path / ".env"
+            cfg_file = tmp_path / "config.json"
+
+            # Default falls back to 'error_message'
+            cfg_default = load_config(config_file=cfg_file, env_file=env_file)
+            self.assertEqual(cfg_default.hook_inject_mode, "error_message")
+
+            # .env can select 'metadata'
+            env_file.write_text("HOOK_INJECT_MODE=metadata\n", encoding="utf-8")
+            import os
+
+            prev = os.environ.pop("HOOK_INJECT_MODE", None)
+            try:
+                cfg_env = load_config(config_file=cfg_file, env_file=env_file)
+                self.assertEqual(cfg_env.hook_inject_mode, "metadata")
+
+                # Local UI config.json overrides .env and persists selection
+                cfg_env.hook_inject_mode = "error_message"
+                save_local_config(cfg_env, config_file=cfg_file)
+                cfg_saved = load_config(config_file=cfg_file, env_file=env_file)
+                self.assertEqual(cfg_saved.hook_inject_mode, "error_message")
+            finally:
+                os.environ.pop("HOOK_INJECT_MODE", None)
+                if prev is not None:
+                    os.environ["HOOK_INJECT_MODE"] = prev
 
 
 if __name__ == "__main__":

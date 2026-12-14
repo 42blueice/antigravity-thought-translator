@@ -69,6 +69,7 @@ const el = {
   cfgTimeout: document.getElementById("cfgTimeout"),
   cfgSkipRatio: document.getElementById("cfgSkipRatio"),
   cfgBrainDir: document.getElementById("cfgBrainDir"),
+  cfgHookInjectMode: document.getElementById("cfgHookInjectMode"),
   clearCacheBtn: document.getElementById("clearCacheBtn"),
   toastContainer: document.getElementById("toastContainer"),
 };
@@ -632,6 +633,7 @@ function openSettingsModal() {
   el.cfgTimeout.value = cfg.translate_timeout ?? 15;
   el.cfgSkipRatio.value = cfg.chinese_skip_ratio ?? 0.4;
   el.cfgBrainDir.value = cfg.brain_dir || "";
+  el.cfgHookInjectMode.value = cfg.hook_inject_mode || "error_message";
   el.settingsModal.classList.remove("hidden");
 }
 
@@ -648,6 +650,7 @@ async function saveSettings(event) {
     translate_timeout: Number(el.cfgTimeout.value),
     chinese_skip_ratio: Number(el.cfgSkipRatio.value),
     brain_dir: el.cfgBrainDir.value.trim(),
+    hook_inject_mode: el.cfgHookInjectMode.value,
   };
   const keyInput = el.cfgApiKey.value.trim();
   if (keyInput) {

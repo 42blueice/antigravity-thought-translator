@@ -824,7 +824,8 @@ code {
   grid-column: 1 / -1;
 }
 
-.form-field input {
+.form-field input,
+.form-field select {
   height: 36px;
   padding: 0 10px;
   border-radius: var(--radius-sm);
@@ -836,7 +837,8 @@ code {
   outline: none;
 }
 
-.form-field input:focus {
+.form-field input:focus,
+.form-field select:focus {
   border-color: var(--accent);
 }
 

@@ -146,9 +146,8 @@ class TestAntigravityHook(unittest.TestCase):
                 )
                 self.assertEqual(len(state.calls), 1)
                 self.assertIn("injectSteps", res1)
-                injected = res1["injectSteps"][0]["systemMessage"]
-                self.assertEqual(injected["systemMessage"], "")
-                self.assertIn("【译】Inspect `hooks.json` schema first.", injected["metadata"]["user_markdown"])
+                injected = res1["injectSteps"][0]["errorMessage"]
+                self.assertIn("【译】Inspect `hooks.json` schema first.", injected["userMessage"])
 
                 # Verify translation was persisted in shared SQLite cache
                 cache = TranslationCache(cache_db)
@@ -169,6 +168,7 @@ class TestAntigravityHook(unittest.TestCase):
                 self.assertEqual(len(state.calls), 1)
 
                 # Append a truncated step 4 whose full text is in transcript_full.jsonl
+                # and verify the 'metadata' mode toggle emits systemMessage.metadata.user_markdown
                 step4_truncated = {
                     "step_index": 4,
                     "source": "MODEL",
@@ -184,17 +184,24 @@ class TestAntigravityHook(unittest.TestCase):
                 with open(transcript, "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(step4_truncated, ensure_ascii=False) + "\n")
 
+                metadata_cfg = AppConfig(
+                    translate_api_base=f"http://127.0.0.1:{port}/v1",
+                    translate_api_key="sk-hook-test",
+                    translate_model="mock-flash",
+                    hook_inject_mode="metadata",
+                )
                 res3 = asyncio.run(
                     process_post_invocation(
                         {**payload, "initialNumSteps": 4},
-                        config=cfg,
+                        config=metadata_cfg,
                         cache_db_path=cache_db,
                         state_cache_dir=tmp_path,
                     )
                 )
                 self.assertEqual(len(state.calls), 2)
-                md3 = res3["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
-                self.assertIn("Full thought from `transcript_full.jsonl`.", md3)
+                sys_msg3 = res3["injectSteps"][0]["systemMessage"]
+                self.assertEqual(sys_msg3["systemMessage"], "")
+                self.assertIn("Full thought from `transcript_full.jsonl`.", sys_msg3["metadata"]["user_markdown"])
         finally:
             server.shutdown()
             server.server_close()
@@ -325,8 +332,32 @@ class TestAntigravityHook(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, msg=proc.stderr)
                 out = json.loads(proc.stdout.strip())
                 self.assertIn("injectSteps", out)
-                md = out["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
+                md = out["injectSteps"][0]["errorMessage"]["userMessage"]
                 self.assertIn("【译】Run hook from arbitrary working directory.", md)
+
+                # Simulate localized Windows CP936/GBK pipe where emoji in stdout would raise UnicodeEncodeError
+                gbk_env = env.copy()
+                gbk_env["PYTHONIOENCODING"] = "gbk"
+                gbk_env["PYTHONUTF8"] = "0"
+                payload_gbk = {
+                    **payload,
+                    "conversationId": "conv-subproc-gbk",
+                    "artifactDirectoryPath": str(tmp_path / "artifacts_gbk"),
+                }
+                proc_gbk = subprocess.run(
+                    [sys.executable, str(hook_script)],
+                    input=json.dumps(payload_gbk).encode("utf-8"),
+                    capture_output=True,
+                    cwd=str(external_cwd),
+                    env=gbk_env,
+                    timeout=15,
+                )
+                self.assertEqual(proc_gbk.returncode, 0, msg=proc_gbk.stderr.decode("utf-8", "replace"))
+                out_gbk = json.loads(proc_gbk.stdout.decode("utf-8").strip())
+                self.assertIn("injectSteps", out_gbk)
+                md_gbk = out_gbk["injectSteps"][0]["errorMessage"]["userMessage"]
+                self.assertIn("💭", md_gbk)
+                self.assertIn("【译】Run hook from arbitrary working directory.", md_gbk)
         finally:
             server.shutdown()
             server.server_close()

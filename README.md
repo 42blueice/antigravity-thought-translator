@@ -61,7 +61,10 @@ python3 -m backend.main --open
 
 如果你希望不用切出 Antigravity、直接在聊天流中内联看到中文「思维译文」，可以将本项目作为 Antigravity 的 **`PostInvocation` 生命周期钩子**接入（无需额外依赖，仅需 Python 3.11+）：
 
-- **不污染主模型上下文**：利用 `metadata.user_markdown` 仅向 UI 渲染中文译文，`systemMessage` 置空，主模型完全看不到翻译内容。
+- **不污染主模型上下文**：默认使用 `errorMessage.userMessage`（或等待客户端修复后切换回原生 `metadata.user_markdown`）仅向 UI 渲染中文译文，主模型上下文中不会收到翻译内容。
+- **注入方式开关（`HOOK_INJECT_MODE`）**：可在 `.env` 或网页右上角「设置」中切换：
+  - `error_message`（**默认替代方案**）：使用 `errorMessage.userMessage` 展示译文，**不计入主模型上下文**，可绕过当前 Antigravity 客户端 Bug。
+  - `metadata`（原生方案，**当前客户端存在 Bug**）：使用 `systemMessage.metadata.user_markdown`。当前版本的 Antigravity 在 `ScrubInternalFields`（`proto_utils.go:34`）处理 `map<string, string>` 时会触发 `type mismatch: cannot convert string to message` panic 并丢弃输出；待官方修复后可通过此开关一键切回。
 - **共享缓存与去重**：复用 `.cache/translations.db` 与每会话状态记录，同一思考步骤不会重复翻译；已是中文或未配置密钥时自动 fail-open 跳过，不阻塞对话。
 
 ### 安装 / 卸载 Hook

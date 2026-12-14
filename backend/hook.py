@@ -16,7 +16,14 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from backend.cache import TranslationCache
-from backend.config import DEFAULT_CACHE_DIR, LOCAL_CONFIG_FILE, AppConfig, load_config
+from backend.config import (
+    DEFAULT_CACHE_DIR,
+    DEFAULT_HOOK_INJECT_MODE,
+    LOCAL_CONFIG_FILE,
+    AppConfig,
+    load_config,
+    normalize_hook_inject_mode,
+)
 from backend.translator import TranslationService, compute_chinese_ratio
 from backend.watcher import ThoughtStep, read_transcript_thoughts
 
@@ -85,15 +92,40 @@ def format_user_markdown(steps: list[ThoughtStep]) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
-def build_inject_response(markdown_text: str) -> dict[str, Any]:
+def build_inject_response(
+    markdown_text: str,
+    *,
+    inject_mode: str = DEFAULT_HOOK_INJECT_MODE,
+) -> dict[str, Any]:
+    """
+    Build PostInvocation injectSteps payload.
+
+    - 'error_message' (default workaround): renders via errorMessage.userMessage
+      without entering model context, avoiding Antigravity's ScrubInternalFields
+      panic (proto_utils.go:34) on systemMessage.metadata.
+    - 'metadata': native systemMessage.metadata.user_markdown format; currently
+      triggers an Antigravity client bug (cannot convert string to message).
+    """
+    mode = normalize_hook_inject_mode(inject_mode)
+    if mode == "metadata":
+        return {
+            "injectSteps": [
+                {
+                    "systemMessage": {
+                        "systemMessage": "",
+                        "metadata": {
+                            "user_markdown": markdown_text,
+                        },
+                    }
+                }
+            ]
+        }
+
     return {
         "injectSteps": [
             {
-                "systemMessage": {
-                    "systemMessage": "",
-                    "metadata": {
-                        "user_markdown": markdown_text,
-                    },
+                "errorMessage": {
+                    "userMessage": markdown_text,
                 }
             }
         ]
@@ -211,7 +243,7 @@ async def process_post_invocation(
         return {}
 
     markdown = format_user_markdown(translated_steps)
-    return build_inject_response(markdown)
+    return build_inject_response(markdown, inject_mode=cfg.hook_inject_mode)
 
 
 def resolve_default_python() -> str:
@@ -308,15 +340,39 @@ def is_hook_installed(hooks_json_path: Path) -> bool:
     return isinstance(loaded, dict) and HOOK_KEY in loaded
 
 
+def _ensure_utf8_stdio() -> None:
+    """Ensure stdin/stdout/stderr use UTF-8 even under Windows GBK/CP936 subprocess pipes."""
+    for stream_name in ("stdin", "stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _write_stdout_json(payload: dict[str, Any]) -> None:
+    serialized = json.dumps(payload, ensure_ascii=False) + "\n"
+    buf = getattr(sys.stdout, "buffer", None)
+    if buf is not None:
+        buf.write(serialized.encode("utf-8"))
+        buf.flush()
+    else:
+        sys.stdout.write(serialized)
+        sys.stdout.flush()
+
+
 def run_stdin_hook() -> int:
+    _ensure_utf8_stdio()
     try:
         raw_input = sys.stdin.read()
         if not raw_input.strip():
-            print("{}")
+            _write_stdout_json({})
             return 0
         payload = json.loads(raw_input)
         if not isinstance(payload, dict):
-            print("{}")
+            _write_stdout_json({})
             return 0
         data_dir_raw = os.environ.get("THOUGHT_TRANSLATOR_DATA_DIR", "").strip()
         if data_dir_raw:
@@ -331,14 +387,15 @@ def run_stdin_hook() -> int:
             )
         else:
             result = asyncio.run(process_post_invocation(payload))
-        print(json.dumps(result, ensure_ascii=False))
+        _write_stdout_json(result)
     except Exception as exc:
         logger.warning("Thought Translator hook error (failing open): %s", exc)
-        print("{}")
+        _write_stdout_json({})
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Antigravity PostInvocation hook for Thought Translator"
     )
@@ -423,6 +480,7 @@ def main(argv: list[str] | None = None) -> int:
             "credentials_ready": cfg.has_valid_api_credentials(),
             "translate_api_base": cfg.translate_api_base,
             "translate_model": cfg.translate_model,
+            "hook_inject_mode": cfg.hook_inject_mode,
             "global_hooks_path": str(g_path),
             "global_hook_installed": is_hook_installed(g_path),
             "workspace_hooks_path": str(w_path),

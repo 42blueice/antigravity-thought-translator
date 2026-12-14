@@ -166,6 +166,17 @@
               <span>日志根目录 (<code>BRAIN_DIR</code>，留空自动识别)</span>
               <input type="text" id="cfgBrainDir" name="brain_dir" placeholder="~/.gemini/antigravity/brain" />
             </label>
+
+            <label class="form-field full-width">
+              <span>Hook 注入方式 (<code>HOOK_INJECT_MODE</code>)</span>
+              <select id="cfgHookInjectMode" name="hook_inject_mode">
+                <option value="error_message">errorMessage 替代模式（推荐：不计入上下文，绕过客户端 Bug）</option>
+                <option value="metadata">metadata.user_markdown 原生模式（当前客户端存在 Bug）</option>
+              </select>
+              <small class="field-hint">
+                说明：Antigravity 当前版本在处理 <code>systemMessage.metadata</code> 时存在客户端 panic Bug（<code>cannot convert string to message</code>）导致译文被丢弃；<code>errorMessage</code> 作为临时替代方案同样不计入主模型上下文且可正常显示。
+              </small>
+            </label>
           </div>
 
           <div class="modal-footer">

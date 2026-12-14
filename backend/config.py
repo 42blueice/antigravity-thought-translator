@@ -62,6 +62,21 @@ def _parse_float(value: Any, default: float, minimum: float = 0.0, maximum: floa
         return default
 
 
+HOOK_INJECT_MODES = ("error_message", "metadata")
+DEFAULT_HOOK_INJECT_MODE = "error_message"
+
+
+def normalize_hook_inject_mode(value: Any, default: str = DEFAULT_HOOK_INJECT_MODE) -> str:
+    """Normalize hook injection mode between 'error_message' and 'metadata'."""
+    if isinstance(value, str):
+        normalized = value.strip().lower().replace("-", "_")
+        if normalized in ("error_message", "errormessage", "error"):
+            return "error_message"
+        if normalized in ("metadata", "user_markdown", "system_message_metadata"):
+            return "metadata"
+    return default
+
+
 def mask_api_key(api_key: str) -> str:
     if not api_key:
         return ""
@@ -80,6 +95,7 @@ class AppConfig:
     target_lang: str = "zh-CN"
     chinese_skip_ratio: float = 0.40
     brain_dir: str = ""
+    hook_inject_mode: str = DEFAULT_HOOK_INJECT_MODE
     host: str = "127.0.0.1"
     port: int = 8765
 
@@ -113,6 +129,7 @@ class AppConfig:
             "chinese_skip_ratio": self.chinese_skip_ratio,
             "brain_dir": self.brain_dir,
             "resolved_brain_dir": str(self.resolved_brain_dir()),
+            "hook_inject_mode": self.hook_inject_mode,
             "host": self.host,
             "port": self.port,
         }
@@ -132,6 +149,7 @@ def load_config(config_file: Path = LOCAL_CONFIG_FILE, env_file: Path | None = N
         target_lang=os.environ.get("TARGET_LANG", "zh-CN").strip() or "zh-CN",
         chinese_skip_ratio=_parse_float(os.environ.get("CHINESE_SKIP_RATIO"), 0.40, 0.0, 1.0),
         brain_dir=os.environ.get("BRAIN_DIR", "").strip(),
+        hook_inject_mode=normalize_hook_inject_mode(os.environ.get("HOOK_INJECT_MODE"), DEFAULT_HOOK_INJECT_MODE),
         host=os.environ.get("HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=_parse_int(os.environ.get("PORT"), 8765, 1, 65535),
     )
@@ -156,6 +174,10 @@ def load_config(config_file: Path = LOCAL_CONFIG_FILE, env_file: Path | None = N
                     cfg.chinese_skip_ratio = _parse_float(saved["chinese_skip_ratio"], cfg.chinese_skip_ratio, 0.0, 1.0)
                 if isinstance(saved.get("brain_dir"), str):
                     cfg.brain_dir = saved["brain_dir"].strip()
+                if "hook_inject_mode" in saved:
+                    cfg.hook_inject_mode = normalize_hook_inject_mode(
+                        saved["hook_inject_mode"], cfg.hook_inject_mode
+                    )
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -175,6 +197,7 @@ def save_local_config(cfg: AppConfig, config_file: Path = LOCAL_CONFIG_FILE) -> 
         "target_lang": payload["target_lang"],
         "chinese_skip_ratio": payload["chinese_skip_ratio"],
         "brain_dir": payload["brain_dir"],
+        "hook_inject_mode": payload["hook_inject_mode"],
     }
     tmp_path = config_file.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(persist, ensure_ascii=False, indent=2), encoding="utf-8")

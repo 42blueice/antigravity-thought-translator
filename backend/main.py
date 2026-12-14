@@ -23,6 +23,7 @@ from .config import (
     PROJECT_ROOT,
     AppConfig,
     load_config,
+    normalize_hook_inject_mode,
     save_local_config,
 )
 from .translator import TranslationService
@@ -58,6 +59,7 @@ class SettingsUpdateRequest(BaseModel):
     target_lang: str | None = None
     chinese_skip_ratio: float | None = None
     brain_dir: str | None = None
+    hook_inject_mode: str | None = None
 
 
 class EventHub:
@@ -321,6 +323,10 @@ def create_app(
             cfg.chinese_skip_ratio = max(0.0, min(1.0, float(req.chinese_skip_ratio)))
         if req.brain_dir is not None:
             cfg.brain_dir = req.brain_dir.strip()
+        if req.hook_inject_mode is not None:
+            cfg.hook_inject_mode = normalize_hook_inject_mode(
+                req.hook_inject_mode, cfg.hook_inject_mode
+            )
 
         save_local_config(cfg, config_file=runtime.local_config_path)
 

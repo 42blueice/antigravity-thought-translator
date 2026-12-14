@@ -650,3 +650,20 @@ class TranscriptWatcher:
                     await watch_task
                 except asyncio.CancelledError:
                     pass
+
+
+def read_transcript_thoughts(transcript_path: Path, conversation_id: str = "") -> list[ThoughtStep]:
+    """Read and parse all ThoughtStep items from a single transcript.jsonl file (strictly read-only)."""
+
+    async def _noop_event(_name: str, _payload: dict[str, Any]) -> None:
+        return None
+
+    watcher = TranscriptWatcher(lambda: transcript_path.parent, _noop_event)
+    resolved_conv_id = conversation_id or transcript_path.parent.parent.parent.name or "default"
+    conv = ConversationState(
+        conversation_id=resolved_conv_id,
+        transcript_path=transcript_path,
+    )
+    watcher._read_incremental(conv)
+    return [conv.steps[idx] for idx in conv.step_order]
+

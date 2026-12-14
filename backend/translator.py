@@ -72,6 +72,13 @@ class TranslationService:
             self._semaphore = asyncio.Semaphore(limit)
         return self._semaphore
 
+    async def wait_idle(self) -> None:
+        while self._in_flight:
+            pending = [t for t in self._in_flight.values() if not t.done()]
+            if not pending:
+                break
+            await asyncio.gather(*pending, return_exceptions=True)
+
     async def close(self) -> None:
         for task in list(self._in_flight.values()):
             task.cancel()

@@ -57,11 +57,40 @@ python3 -m backend.main --open
 
 ---
 
+## 接入 Antigravity 对话内实时翻译（`PostInvocation` Hook）
+
+如果你希望不用切出 Antigravity、直接在聊天流中内联看到中文「思维译文」，可以将本项目作为 Antigravity 的 **`PostInvocation` 生命周期钩子**接入（无需额外依赖，仅需 Python 3.11+）：
+
+- **不污染主模型上下文**：利用 `metadata.user_markdown` 仅向 UI 渲染中文译文，`systemMessage` 置空，主模型完全看不到翻译内容。
+- **共享缓存与去重**：复用 `.cache/translations.db` 与每会话状态记录，同一思考步骤不会重复翻译；已是中文或未配置密钥时自动 fail-open 跳过，不阻塞对话。
+
+### 安装 / 卸载 Hook
+
+先确保已在 `.env` 或网页设置中配置好翻译 API，然后执行：
+
+```bash
+# 1. 全局启用（写入 ~/.gemini/config/hooks.json，所有项目生效）
+python3 -m backend.hook --install-global
+
+# 或仅在指定项目启用（写入 <项目>/.agents/hooks.json）
+python3 -m backend.hook --install-workspace /path/to/your-project
+
+# 查看当前配置与安装状态
+python3 -m backend.hook --status
+
+# 如需卸载
+python3 -m backend.hook --uninstall-global
+```
+
+> 说明：Windows 下也可使用 `python -m backend.hook --install-global`；若项目目录下存在 `.venv`，安装命令会自动优先绑定 `.venv` 中的 Python 解释器。
+
+---
+
 ## 目录结构
 
 ```text
 antigravity-thought-translator/
-├── README.md                  # 安装、配置、启动说明
+├── README.md                  # 安装、配置、启动与 Hook 接入说明
 ├── .env.example               # 翻译 API 配置模板
 ├── .gitignore
 ├── requirements.txt
@@ -69,6 +98,7 @@ antigravity-thought-translator/
 ├── start.bat                  # Windows 一键启动脚本
 ├── backend/
 │   ├── main.py                # FastAPI 服务入口 + 静态托管 + SSE 实时推送
+│   ├── hook.py                # Antigravity PostInvocation Hook 入口与安装器
 │   ├── config.py              # 环境变量与本地配置持久化（含密钥脱敏）
 │   ├── watcher.py             # 只读共享增量 JSONL 解析与会话发现
 │   ├── translator.py          # OpenAI 兼容异步翻译队列 + 中文跳过 + 规则 Prompt
@@ -78,7 +108,8 @@ antigravity-thought-translator/
 │   ├── style.css              # 深色/浅色响应式代码风格样式
 │   └── app.js                 # SSE 订阅、会话切换、双语对照、Markdown 导出
 └── tests/
-    └── test_translator_app.py # 单元测试与端到端集成测试
+    ├── test_translator_app.py # Web 后端单元测试与端到端集成测试
+    └── test_hook.py           # Antigravity PostInvocation Hook 单元测试与集成测试
 ```
 
 ---
